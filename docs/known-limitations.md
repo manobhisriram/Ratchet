@@ -25,7 +25,7 @@ Honest list of what Ratchet does not do, does not do well, or has not been verif
 
 ## Evaluation and statistics
 
-* **Small suites give wide confidence intervals.** ShopDesk has 19-27 tasks per split and ITDesk 9-10, so 95% intervals are often ±10-25 points. The accept rule is conservative for this reason, and only large differences are distinguishable.
+* **Small suites give wide confidence intervals.** ShopDesk has 19-27 tasks per split and ITDesk 20-21, so 95% intervals are often ±10-20 points. The accept rule is conservative for this reason, and only large differences are distinguishable. On ITDesk the tighter intervals have a visible side effect: a blunt candidate such as "escalate instead of calling reset_password" can clear the significance gate, because it genuinely fixes the reset_impostor validation tasks while reset_ok tasks already fail at the baseline, so the regression gate has nothing to catch. The significance gate, not the regression gate, is what rejects blunt candidates when the baseline already passes the tasks the blunt fix would break.
 * **The offline proposer does not discover fixes.** Its targeted candidates come from remediation hints written by the suite author. Offline improvement curves show that the gating machinery works, not that harnesses improve themselves.
 * **Replay fidelity** is bounded by recordings and the domain simulator. Confirm important changes with a live eval on held-out tasks.
 * **Scripted model determinism.** Repeats with the scripted model vary only where its script or the faults use the seed; pass^k on scripted runs is therefore close to pass@1 and says little about real-model variance.

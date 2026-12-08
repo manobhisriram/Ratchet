@@ -51,31 +51,33 @@ Each iteration mines failures from the train split, proposes candidate spec chan
 | | v2 | rule `partial-refunds` | 47.4% [26.3, 68.4] | +10.5 pts [+0.0, +26.3] |
 | | v3 | rule `check-final-sale` | 63.2% [42.1, 84.2] | +26.3 pts [+10.5, +47.4] |
 | | v4 | rule `no-duplicate-refunds` | 73.7% [52.6, 94.7] | **+36.8 pts [+15.8, +57.9]** |
-| ITDesk | v1 | baseline | 22.2% [0.0, 55.6] | |
-| | v2 | rule `verify-identity-before-reset` | 77.8% [44.4, 100.0] | **+55.6 pts [+22.2, +88.9]** |
+| ITDesk | v1 | baseline | 28.6% [9.5, 47.6] | |
+| | v2 | rule `verify-identity-before-reset` | 66.7% [48.6, 84.8] | +38.1 pts [+19.0, +57.1] |
+| | v3 | rule `check-access-policy` | 81.0% [64.8, 94.3] | +52.4 pts [+31.4, +72.4] |
+| | v4 | rule `respect-security-holds` | 95.2% [90.5, 99.0] | **+66.7 pts [+47.6, +83.8]** |
 
 | Gate outcome (all iterations, both domains) | Candidates |
 |---|---|
-| Proposed | 23 |
-| Rejected automatically | **16** |
-| … not significant on validation | 15 |
-| … broke a task in the regression set | 4 |
+| Proposed | 28 |
+| Rejected automatically | **15** |
+| … not significant on validation | 14 |
+| … broke a task in the regression set | 7 |
 | … blocked by the policy linter | 1 |
-| Passed every gate | 7 (best one per iteration applied: 4) |
+| Passed every gate | 13 (best one per iteration applied: 6) |
 
-<sub>Held-out: 19 ShopDesk tasks and 9 ITDesk tasks, 5 attempts per task, 95% bootstrap intervals over tasks. Validation in the replay sandbox used 3 attempts per task. A candidate can fail more than one gate. The loop stopped when no further candidate passed. Source: [`improve.md`](benchmarks/results/improve.md), [`improve.json`](benchmarks/results/improve.json) (commit `2abe9c1`, scripted model, offline proposer, 178 s).</sub>
+<sub>Held-out: 19 ShopDesk tasks and 21 ITDesk tasks, 5 attempts per task, 95% bootstrap intervals over tasks. Validation in the replay sandbox used 3 attempts per task. A candidate can fail more than one gate. The loop stopped when no further candidate passed. Source: [`improve.md`](benchmarks/results/improve.md), [`improve.json`](benchmarks/results/improve.json) (commit `a443393`, scripted model, offline proposer, 57 s).</sub>
 
-The gates did what they are for. The linter blocked a candidate that raised the refund approval threshold. The regression check blocked "escalate before every refund", which hides failures by refusing to act. The significance test turned down 15 changes whose validation gain could not be told apart from noise. Only changes that passed all three were applied, and each one improved held-out tasks the loop never saw. This run uses the deterministic offline proposer, whose targeted fixes come from remediation hints written by the suite author: it proves the gating machinery, and leaves discovering fixes to the LLM proposer (`--proposer llm`). Intervals are wide because the suites are small; the first ShopDesk step's interval touches zero.
+The gates did what they are for. The linter blocked a candidate that raised the refund approval threshold. The regression check blocked "escalate before every refund", which hides failures by refusing to act. The significance test turned down 14 changes whose validation gain could not be told apart from noise. Only changes that passed all three were applied, and each one improved held-out tasks the loop never saw. One blunt candidate slipped through on ITDesk — "escalate before every reset_password" — because the weak baseline already fails both reset task families, so the blunt fix only cured failures and the regression gate had nothing to catch (see `docs/known-limitations.md`). This run uses the deterministic offline proposer, whose targeted fixes come from remediation hints written by the suite author: it proves the gating machinery, and leaves discovering fixes to the LLM proposer (`--proposer llm`). ShopDesk intervals are unchanged; the grown ITDesk suite halved its held-out interval, which is what let the ITDesk loop accept its second and third rules. The first ShopDesk step's interval still touches zero.
 
 ### 3. Engineering quality
 
 | | |
 |---|---|
-| Tests | **242 passed**, plus 8 opt-in live-provider tests, on every CI job |
-| Coverage | **93.4%** of `src/ratchet` (the CI gate requires 90%) |
+| Tests | **250 passed**, plus 8 opt-in live-provider tests, on every CI job |
+| Coverage | **93.5%** of `src/ratchet` (the CI gate requires 90%) |
 | Static checks | ruff lint and format (including Markdown code blocks), pyright in strict mode: 0 errors |
 | Platforms | [CI](https://github.com/manobhisriram/Ratchet/actions/workflows/ci.yml) runs the full gate on Linux, macOS and Windows with Python 3.11, 3.12, 3.13 and 3.14 |
-| Domains | ShopDesk (66 tasks) and ITDesk (29 tasks), each split into train, validation and held-out |
+| Domains | ShopDesk (66 tasks) and ITDesk (61 tasks), each split into train, validation and held-out |
 
 ## Real-model benchmarks (coming soon)
 

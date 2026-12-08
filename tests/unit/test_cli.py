@@ -122,7 +122,7 @@ def test_effects_resolve(home: Path) -> None:
 
 def test_eval_replay_improve_review_approve_rollback(home: Path, tmp_path: Path) -> None:
     out = cli(home, "eval", "-d", "itdesk", "--repeats", "1", "--record", "--report", str(tmp_path / "e.md")).output
-    assert "Recorded 29 tasks" in out
+    assert "Recorded 61 tasks" in out
     assert (tmp_path / "e.md").exists()
     eval_id = ids("eval", out)[0]
     assert (
