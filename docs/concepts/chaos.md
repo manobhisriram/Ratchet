@@ -5,7 +5,7 @@
 * **ratchet**: after a crash, a new process resumes the same run from the journal (effect ledger, idempotency keys, status checks, escalation of unknown effects);
 * **naive**: after a crash, a new process starts the task over under a new run ID, with no journal for recovery and no idempotency keys. This is what a typical agent loop does.
 
-Crashes are real: the worker calls `os._exit` (no cleanup, no `finally`). With `--kill-after 6,14` the parent also kills workers from outside (`TerminateProcess` on Windows, `SIGKILL` on POSIX) after that many journal events.
+Crashes are real: the worker calls `os._exit` (no cleanup, no `finally`). With `--kill-after 6,14` the parent also kills workers from outside (`TerminateProcess` on Windows, `SIGKILL` on POSIX) once the run reaches that many journal events. The kill point is exact: the worker parks itself right after the journal write that reaches the count and signals the parent, which then kills it. A worker that crashes or finishes before reaching the count is not killed.
 
 ## Fault schedules
 
