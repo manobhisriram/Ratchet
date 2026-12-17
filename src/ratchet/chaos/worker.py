@@ -73,22 +73,31 @@ class KillPointJournal(SQLiteJournal):
         while True:  # the parent kills this process; nothing after this line runs
             time.sleep(1)
 
-    def append(self, run_id: str, step: int, kind: str, payload: dict[str, Any]) -> None:
+    def append(self, run_id: str, step: int, kind: str, payload: dict[str, Any], *, lease: str | None = None) -> None:
         """Append an event, then park if the kill point is reached."""
-        super().append(run_id, step, kind, payload)
+        super().append(run_id, step, kind, payload, lease=lease)
         self._maybe_park()
 
-    def record_tool_intent(self, run_id: str, step: int, payload: dict[str, Any], effect: EffectRecord | None) -> bool:
+    def record_tool_intent(
+        self, run_id: str, step: int, payload: dict[str, Any], effect: EffectRecord | None, *, lease: str | None = None
+    ) -> bool:
         """Write a tool intent, then park if the kill point is reached."""
-        written = super().record_tool_intent(run_id, step, payload, effect)
+        written = super().record_tool_intent(run_id, step, payload, effect, lease=lease)
         self._maybe_park()
         return written
 
     def record_tool_result(
-        self, run_id: str, step: int, payload: dict[str, Any], effect_key: str | None, status: EffectStatus | None
+        self,
+        run_id: str,
+        step: int,
+        payload: dict[str, Any],
+        effect_key: str | None,
+        status: EffectStatus | None,
+        *,
+        lease: str | None = None,
     ) -> None:
         """Write a tool result, then park if the kill point is reached."""
-        super().record_tool_result(run_id, step, payload, effect_key, status)
+        super().record_tool_result(run_id, step, payload, effect_key, status, lease=lease)
         self._maybe_park()
 
     def resolve_effect(self, key: str, happened: bool, decided_by: str, result: Any = None) -> EffectRecord:
