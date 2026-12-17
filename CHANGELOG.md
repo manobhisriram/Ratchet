@@ -11,6 +11,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ### Fixed
 
 - `--model` was ignored when `--provider` was passed explicitly; it now applies to the chosen provider. ([#9](https://github.com/manobhisriram/Ratchet/pull/9))
+- A late tool result (from a worker that returns after another one took over the run) no longer overwrites the effect ledger: the first recorded result wins for both the journal event and the effect, so they cannot disagree. Reported in [#7](https://github.com/manobhisriram/Ratchet/issues/7), thanks @exitliqllm.
 
 ## [0.1.0] - 2026-12-06
 
