@@ -82,10 +82,10 @@ def test_concurrent_intent_write_reconciles_instead_of_executing(
     run_id = agent.start("text alice")
     real_record = journal.record_tool_intent
 
-    def racing_record(rid: str, step: int, payload: dict[str, Any], effect: Any) -> bool:
+    def racing_record(rid: str, step: int, payload: dict[str, Any], effect: Any, *, lease: str | None = None) -> bool:
         # Another process wins the race and writes the same intent (and ledger entry) first.
         real_record(rid, step, payload, effect)
-        return real_record(rid, step, payload, effect)
+        return real_record(rid, step, payload, effect, lease=lease)
 
     monkeypatch.setattr(journal, "record_tool_intent", racing_record)
     result = agent.resume(run_id)

@@ -104,6 +104,14 @@ class PolicyViolationError(RatchetError):
     """A harness change weakens a safety rule and no human override was given."""
 
 
+class LeaseHeldError(RatchetError):
+    """Another worker holds a live lease on the run, so this one must not execute it."""
+
+
+class LeaseLostError(RatchetError):
+    """Another worker took over this worker's lease on a run; this one must stop writing."""
+
+
 class NotFoundError(RatchetError):
     """A run, proposal, trace or spec version does not exist."""
 
