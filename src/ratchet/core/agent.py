@@ -43,7 +43,7 @@ from ratchet.errors import (
     ToolArgumentError,
     ToolExecutionError,
 )
-from ratchet.journal.store import ApprovalStatus, EffectRecord, JournalStore, RunStatus
+from ratchet.journal.store import DEFAULT_LEASE_TTL_S, ApprovalStatus, EffectRecord, JournalStore, RunStatus, default_lease_owner
 from ratchet.models.base import Message, ModelProvider, ModelRequest, ModelResponse, ToolCall, ToolResult, ToolSpec
 from ratchet.observe.redact import Redactor
 from ratchet.observe.tracer import Tracer
@@ -154,6 +154,12 @@ class Agent:
         redactor: Removes secrets and sensitive fields (``password``,
             ``temporary_password``, ``api_key``...) from tool results *before*
             they reach the model, the journal or traces. Defaults to the tracer's.
+        lease_ttl_s: Length of the run lease taken by every execution (``run``
+            and ``resume``). Each journal write renews it, so it must exceed the
+            longest stretch without one: a model call, or a tool call with its
+            retries. While it is live, a second worker cannot execute the run.
+        lease_owner: Name recorded on the lease. Defaults to ``host:pid``, which
+            lets a resume on the same host take over at once from a process that died.
 
     Example:
         ```python
@@ -178,6 +184,8 @@ class Agent:
         faults: FaultInjector | None = None,
         sleep: Callable[[float], None] = time.sleep,
         redactor: Redactor | None = None,
+        lease_ttl_s: float = DEFAULT_LEASE_TTL_S,
+        lease_owner: str | None = None,
     ) -> None:
         self.spec = spec
         self.model = model
@@ -191,6 +199,9 @@ class Agent:
         self.faults = faults
         self._sleep = sleep
         self.policy = PolicyEngine(spec.policy, always_allowed=[ESCALATE_TOOL])
+        self.lease_ttl_s = lease_ttl_s
+        self.lease_owner = lease_owner or default_lease_owner()
+        self._lease: str | None = None
 
     # ------------------------------------------------------------------ public
     def run(self, task: str, *, metadata: dict[str, Any] | None = None, run_id: str | None = None) -> RunResult:
@@ -216,14 +227,21 @@ class Agent:
         )
         return run_id
 
-    def resume(self, run_id: str) -> RunResult:
+    def resume(self, run_id: str, *, steal_lease: bool = False) -> RunResult:
         """Continue a run after a crash, an approval decision, or a failure.
 
         Completed steps are answered from the journal. Resuming a finished run is
         harmless: it reproduces the same result without calling anything.
 
+        Args:
+            run_id: The run to continue.
+            steal_lease: Take the run over even though another worker's lease is
+                still live (for a worker that is hung). That worker's later
+                writes are refused; a call it already has in flight is not undone.
+
         Raises:
             NonDeterminismError: If the spec differs from the one the run started with.
+            LeaseHeldError: If another worker holds a live lease on the run.
 
         """
         rec = self.journal.get_run(run_id)
@@ -232,10 +250,21 @@ class Agent:
                 f"Run {run_id} started with spec {rec.spec_name} v{rec.spec_version}, which differs from the spec now loaded.",
                 hint=f"Resume with the spec version the run started with: v{rec.spec_version}.",
             )
-        return self._execute(run_id, resumed=True)
+        return self._execute(run_id, resumed=True, steal_lease=steal_lease)
 
     # ------------------------------------------------------------------ loop
-    def _execute(self, run_id: str, resumed: bool) -> RunResult:
+    def _execute(self, run_id: str, resumed: bool, steal_lease: bool = False) -> RunResult:
+        if self._lease is not None:
+            raise RatchetError("This Agent is already executing a run; use one Agent per concurrent run.")
+        lease = self.journal.acquire_lease(run_id, self.lease_owner, self.lease_ttl_s, steal=steal_lease)
+        self._lease = lease
+        try:
+            return self._execute_leased(run_id, resumed)
+        finally:
+            self._lease = None
+            self.journal.release_lease(run_id, lease)
+
+    def _execute_leased(self, run_id: str, resumed: bool) -> RunResult:
         rec = self.journal.get_run(run_id)
         meta = rec.meta
         fault_key = f"{meta.get('task_id', run_id)}|{meta.get('attempt', 0)}"
@@ -248,9 +277,9 @@ class Agent:
         attrs = {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.spec.name, "ratchet.spec.version": self.spec.version}
         with self.tracer.span(f"invoke_agent {self.spec.name}", run_id, attributes=attrs) as run_span:
             if resumed:
-                self.journal.append(run_id, -1, "resumed", {"previous_status": rec.status.value})
+                self.journal.append(run_id, -1, "resumed", {"previous_status": rec.status.value}, lease=self._lease)
                 self.tracer.event("ratchet.resume", run_id, {"ratchet.previous_status": rec.status.value})
-            self.journal.set_status(run_id, RunStatus.RUNNING)
+            self.journal.set_status(run_id, RunStatus.RUNNING, lease=self._lease)
             step = 0
             try:
                 while True:
@@ -303,8 +332,8 @@ class Agent:
                 result.status, result.reason = RunStatus.DIVERGED, f"diverged: {exc}"
             result.steps = step
             result.reason, result.final_text = self.redactor.text(result.reason), self.redactor.text(result.final_text)
-            self.journal.set_status(run_id, result.status, result.reason, result.final_text)
-            self.journal.append(run_id, -1, "run_finished", {"status": result.status.value, "reason": result.reason})
+            self.journal.set_status(run_id, result.status, result.reason, result.final_text, lease=self._lease)
+            self.journal.append(run_id, -1, "run_finished", {"status": result.status.value, "reason": result.reason}, lease=self._lease)
             run_span.set_many(
                 {
                     "ratchet.status": result.status.value,
@@ -349,7 +378,7 @@ class Agent:
         if done is not None:
             return ModelResponse.model_validate(done.payload["response"])
         if intent is None:
-            self.journal.append(run_id, step, "model_intent", {"fingerprint": fingerprint, "model": request.model})
+            self.journal.append(run_id, step, "model_intent", {"fingerprint": fingerprint, "model": request.model}, lease=self._lease)
         if self.faults is not None:
             self.faults.on_model(run_id, step, fault_key)
         name = f"chat {request.model}"
@@ -372,7 +401,7 @@ class Agent:
                     "ratchet.tool_calls": [c.name for c in response.tool_calls],
                 }
             )
-        self.journal.append(run_id, step, "model_result", {"response": response.model_dump(mode="json")})
+        self.journal.append(run_id, step, "model_result", {"response": response.model_dump(mode="json")}, lease=self._lease)
         return response
 
     # ------------------------------------------------------------------ tool step
@@ -396,7 +425,9 @@ class Agent:
             return self._finish_tool(run_id, step, call, record, None, None, history), record
 
         decision = self.policy.check(tool.name, args, history)
-        self.journal.append(run_id, step, "policy", {"tool": tool.name, "decision": decision.decision.value, "reason": decision.reason})
+        self.journal.append(
+            run_id, step, "policy", {"tool": tool.name, "decision": decision.decision.value, "reason": decision.reason}, lease=self._lease
+        )
         if decision.decision is not Decision.ALLOW:
             self.tracer.event(
                 "ratchet.policy",
@@ -411,7 +442,7 @@ class Agent:
         if decision.decision is Decision.REQUIRE_APPROVAL:
             approval = self.journal.get_approval_for_step(run_id, step)
             if approval is None:
-                approval = self.journal.request_approval(new_id("apr"), run_id, step, tool.name, args, decision.reason)
+                approval = self.journal.request_approval(new_id("apr"), run_id, step, tool.name, args, decision.reason, lease=self._lease)
                 self.tracer.event(
                     "ratchet.approval_requested", run_id, {"ratchet.approval_id": approval.approval_id, "gen_ai.tool.name": tool.name}
                 )
@@ -449,7 +480,7 @@ class Agent:
             if key is not None:
                 effect = EffectRecord(key, run_id, step, tool.name, tool.effect, args, EffectStatus.PENDING, None, "")
             inserted = self.journal.record_tool_intent(
-                run_id, step, {"call_id": call.id, "tool": tool.name, "args": args, "key": key}, effect
+                run_id, step, {"call_id": call.id, "tool": tool.name, "args": args, "key": key}, effect, lease=self._lease
             )
             self._fault(run_id, step, tool.name, "after_intent", fault_key)
             if not inserted:
@@ -478,7 +509,9 @@ class Agent:
         ``"escalate"`` (an irreversible effect is in an unknown state and cannot
         be checked, so a human must decide).
         """
-        self.journal.append(run_id, step, "reconcile", {"tool": tool.name, "effect": tool.effect.value, "key": ctx.idempotency_key})
+        self.journal.append(
+            run_id, step, "reconcile", {"tool": tool.name, "effect": tool.effect.value, "key": ctx.idempotency_key}, lease=self._lease
+        )
         self.tracer.event("ratchet.reconcile", run_id, {"gen_ai.tool.name": tool.name, "ratchet.effect_class": tool.effect.value})
         if tool.effect is not EffectClass.IRREVERSIBLE:
             return "execute"
@@ -493,10 +526,12 @@ class Agent:
             # A human confirmed the effect did NOT happen, so running it is safe. Mark it pending again first:
             # if this re-run is interrupted too, the next resume must check or escalate, never re-run blindly.
             self.journal.set_effect_status(
-                ctx.idempotency_key, EffectStatus.PENDING, f"re-executing after human resolution ({existing.error})"
+                ctx.idempotency_key, EffectStatus.PENDING, f"re-executing after human resolution ({existing.error})", lease=self._lease
             )
             return "execute"
-        self.journal.set_effect_status(ctx.idempotency_key, EffectStatus.UNKNOWN, "interrupted before result was recorded")
+        self.journal.set_effect_status(
+            ctx.idempotency_key, EffectStatus.UNKNOWN, "interrupted before result was recorded", lease=self._lease
+        )
         return self._check_status(tool, ctx, record)
 
     def _check_status(self, tool: Tool, ctx: ToolContext, record: ToolCallRecord) -> str:
@@ -553,7 +588,7 @@ class Agent:
                 record.error = f"{type(exc).__name__}: {exc}"
                 if tool.effect is EffectClass.IRREVERSIBLE:
                     assert ctx.idempotency_key is not None
-                    self.journal.set_effect_status(ctx.idempotency_key, EffectStatus.UNKNOWN, record.error)
+                    self.journal.set_effect_status(ctx.idempotency_key, EffectStatus.UNKNOWN, record.error, lease=self._lease)
                     verdict = self._check_status(tool, ctx, record)
                     if verdict == "confirmed":
                         record.error = ""
@@ -599,7 +634,7 @@ class Agent:
             "policy": record.policy,
             "reconciled": record.reconciled,
         }
-        self.journal.record_tool_result(run_id, step, payload, key, status)
+        self.journal.record_tool_result(run_id, step, payload, key, status, lease=self._lease)
         history.append(PriorCall(record.name, record.ok))
         if tool is not None:
             self._fault(run_id, step, tool.name, "after_result", fault_key)

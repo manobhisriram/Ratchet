@@ -245,6 +245,13 @@ def resume(
     provider: ProviderOpt = None,
     model: ModelOpt = None,
     max_cost: MaxCostOpt = None,
+    steal_lease: Annotated[
+        bool,
+        typer.Option(
+            "--steal-lease",
+            help="Take the run over although another worker's lease is live (that worker is hung). Its later writes are refused.",
+        ),
+    ] = False,
 ) -> None:
     """Continue a run after a crash, an approval decision or a model outage.
 
@@ -252,10 +259,15 @@ def resume(
     happened is done again. Irreversible calls whose outcome is unknown are
     checked with the tool's status check, or escalated.
 
+    While another worker is executing the run (its lease is live), resume
+    refuses to start. A lease held by a process on this machine that has
+    exited is taken over at once.
+
     **Examples**
 
     ```
     ratchet resume run_6f1c2a...
+    ratchet resume run_6f1c2a... --steal-lease
     ```
     """
     from ratchet.core.agent import Agent
@@ -272,7 +284,7 @@ def resume(
     env = d.open_environment(Path(env_path))
     try:
         agent = Agent(spec=spec, model=m, tools=d.tools(), journal=ws.journal, tracer=ws.tracer, env=env, redactor=ws.redactor)
-        result = agent.resume(run_id)
+        result = agent.resume(run_id, steal_lease=steal_lease)
     finally:
         env.close()
     print_run(result)

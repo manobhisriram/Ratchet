@@ -23,6 +23,18 @@ The SQLite database runs in WAL mode. Real runs use `synchronous=FULL`, so a com
 
 Resume also continues runs that stopped for other reasons: a pending human approval (`ratchet approvals`), a model outage, or an escalated unknown effect that a human has since resolved.
 
+## Run leases
+
+Only one worker executes a run at a time. Every execution (`run` and `resume`) takes a **lease** on the run with a fresh token, and every journal write it makes is checked against that token **in the same transaction**, which also renews the lease. So:
+
+* a second `resume` while the lease is live fails at once with `LeaseHeldError`, before any model or tool call;
+* an expired lease is taken over, and so is one held by a process on the same host that has exited (a crashed worker is resumable immediately);
+* `ratchet resume RUN_ID --steal-lease` (`Agent.resume(run_id, steal_lease=True)`) takes over a live lease from a worker that is hung;
+* every takeover is journaled as a `lease_taken_over` event;
+* the old worker, if it comes back, has every write refused with `LeaseLostError` and stops. It cannot record a result, change the run's status or release the new worker's lease.
+
+The lease is released when the execution ends, including when the run pauses for an approval. An expired lease that nobody has taken over still belongs to its holder: a slow model call is not a reason to stop. `Agent.start()` only creates the run and takes no lease.
+
 ## The effect ledger
 
 Every call to a tool with side effects (`idempotent_write` or `irreversible`) gets a ledger entry keyed by its **idempotency key**:
