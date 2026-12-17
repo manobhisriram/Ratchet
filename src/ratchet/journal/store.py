@@ -358,14 +358,18 @@ class SQLiteJournal:
     def record_tool_result(
         self, run_id: str, step: int, payload: dict[str, Any], effect_key: str | None, status: EffectStatus | None
     ) -> None:
-        """Atomically write a tool result and update the effect's status."""
+        """Atomically write a tool result and update the effect's status.
+
+        First write wins: if a result is already journaled for this step (a late
+        worker after a takeover), neither the event nor the effect changes.
+        """
         ts = now_iso()
         with self.db.transaction() as c:
-            c.execute(
+            inserted = c.execute(
                 "INSERT OR IGNORE INTO events(run_id, step, kind, payload_json, ts) VALUES (?,?,?,?,?)",
                 (run_id, step, "tool_result", canonical_json(payload), ts),
-            )
-            if effect_key is not None and status is not None:
+            ).rowcount
+            if inserted and effect_key is not None and status is not None:
                 c.execute(
                     "UPDATE effects SET status=?, result_json=?, error=?, updated_at=? WHERE idempotency_key=?",
                     (status.value, canonical_json(payload.get("result")), str(payload.get("error", "")), ts, effect_key),

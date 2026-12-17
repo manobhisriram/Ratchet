@@ -67,6 +67,22 @@ def test_tool_intent_and_result_update_the_effect_atomically(journal: SQLiteJour
     assert journal.effects("other") == []
 
 
+def test_late_tool_result_does_not_overwrite_the_recorded_one(journal: SQLiteJournal) -> None:
+    # Issue #7: a worker that comes back after another one took over must not
+    # change the effect behind the journal's back (first write wins for both).
+    journal.create_run("r", {}, {}, "s", 1, "h")
+    eff = EffectRecord("rk_1", "r", 1, "pay", EffectClass.IRREVERSIBLE, {"amount": 5}, EffectStatus.PENDING, None, "")
+    journal.record_tool_intent("r", 1, {"tool": "pay"}, eff)
+    journal.record_tool_result("r", 1, {"result": {"by": "B"}}, "rk_1", EffectStatus.CONFIRMED)
+    journal.record_tool_result("r", 1, {"result": None, "error": "late"}, "rk_1", EffectStatus.FAILED)
+    got = journal.get_effect("rk_1")
+    assert got is not None
+    assert got.status is EffectStatus.CONFIRMED
+    assert got.result == {"by": "B"}
+    assert got.error == ""
+    assert journal.get_event("r", 1, "tool_result").payload == {"result": {"by": "B"}}  # type: ignore[union-attr]
+
+
 def test_approvals_lifecycle(journal: SQLiteJournal) -> None:
     journal.create_run("r", {}, {}, "s", 1, "h")
     a = journal.request_approval("apr_1", "r", 3, "pay", {"amount": 900}, "over 500")
