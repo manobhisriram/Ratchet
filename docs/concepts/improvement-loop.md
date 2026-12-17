@@ -11,6 +11,7 @@ One iteration (`ratchet improve`):
 7. **Accept rule**. A candidate becomes a proposal for human review only if:
     * the one-sided 95% lower bound of the paired bootstrap difference in validation success is above 0, and the mean gain is at least `--min-effect` (default 0.05);
     * no task in the **regression set** gets worse (it starts as the tasks that pass under the baseline and grows with every approved proposal);
+    * no individual **grader check** on a train or validation task that passed in every attempt before fails in any attempt after. This catches blunt fixes ("escalate instead of acting") that only touch tasks which were already failing for another reason: the task was failing before and after, but the work it asked for is no longer done;
     * tokens and cost per attempt do not grow by more than 25%;
     * it does not diverge in replay more often than the current spec.
 8. **Held-out** is evaluated only for candidates that passed every check, and only to *report* transfer.

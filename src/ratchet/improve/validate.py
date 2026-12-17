@@ -185,8 +185,7 @@ class Validator:
             )
         if verdict.check_regressions:
             verdict.reasons.append(
-                f"breaks {len(verdict.check_regressions)} check(s) that always passed before: "
-                f"{', '.join(verdict.check_regressions[:6])}"
+                f"breaks {len(verdict.check_regressions)} check(s) that always passed before: {', '.join(verdict.check_regressions[:6])}"
             )
         limit = 1 + cfg.max_cost_increase_pct / 100
         if val.tokens_before > 0 and val.tokens_after > val.tokens_before * limit:
