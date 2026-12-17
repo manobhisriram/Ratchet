@@ -3,8 +3,8 @@
 > **Scripted model, demonstrates mechanics only. These numbers are not a measurement of any real model.**
 
 Command: `python benchmarks/improve_benchmark.py`  
-Commit: `2abe9c1`, Ratchet 0.1.0, Python 3.11.15, Windows-10-10.0.19045-SP0  
-Started: 2026-12-05T13:00:42+00:00. Proposer: offline. Candidates validated in the replay sandbox with 3 attempts per task; every version below evaluated live with 5 attempts per task (seed 100).
+Commit: `a443393`, Ratchet 0.1.0, Python 3.12.16, Linux-5.10.134-013.15.kangaroo.al8.x86_64-x86_64-with-glibc2.41  
+Started: 2026-12-08T10:55:19+00:00. Proposer: offline. Candidates validated in the replay sandbox with 3 attempts per task; every version below evaluated live with 5 attempts per task (seed 100).
 
 Success = mean per-task pass rate with a 95% bootstrap interval over tasks. pass^k = chance that all k attempts of a task pass. Held-out change = paired bootstrap 95% interval of (version - baseline) over held-out tasks. Held-out tasks are never mined and never used to accept a change. Approvals here are automatic and labelled as such; in real use a human approves each change with `ratchet approve`.
 
@@ -45,26 +45,35 @@ Success = mean per-task pass rate with a 95% bootstrap interval over tasks. pass
 
 </details>
 
-## itdesk (train 10, validation 10, held-out 9 tasks)
+## itdesk (train 20, validation 20, held-out 21 tasks)
 
 | iter | version | change applied | train success | validation success | held-out success | held-out pass^5 | held-out change vs baseline | candidates / accepted / auto-rejected because |
 |---|---|---|---|---|---|---|---|---|
-| 0 | v1 | baseline | 20.0% [0.0%, 50.0%] | 20.0% [0.0%, 50.0%] | 22.2% [0.0%, 55.6%] | 22.2% | - | - |
-| 1 | v2 | Add rule(s): verify-identity-before-reset | 60.0% [30.0%, 90.0%] | 54.0% [24.0%, 82.0%] | 77.8% [44.4%, 100.0%] | 77.8% | +55.6 pts [+22.2, +88.9] | 5 / 1 / not significant 4 |
-| 2 | v2 | (nothing accepted; stopped) |  |  |  |  |  | 3 / 0 / not significant 3 |
+| 0 | v1 | baseline | 30.0% [10.0%, 50.0%] | 30.0% [10.0%, 50.0%] | 28.6% [9.5%, 47.6%] | 28.6% | - | - |
+| 1 | v2 | Add rule(s): verify-identity-before-reset | 69.0% [49.0%, 89.0%] | 68.0% [48.0%, 88.0%] | 66.7% [48.6%, 84.8%] | 52.4% | +38.1 pts [+19.0, +57.1] | 5 / 4 / not significant 1 |
+| 2 | v3 | Add rule(s): check-access-policy | 83.0% [67.0%, 98.0%] | 83.0% [67.0%, 98.0%] | 81.0% [64.8%, 94.3%] | 66.7% | +52.4 pts [+31.4, +72.4] | 4 / 2 / not significant 2, regression 1 |
+| 3 | v4 | Add rule(s): respect-security-holds | 97.0% [94.0%, 100.0%] | 98.0% [95.0%, 100.0%] | 95.2% [90.5%, 99.0%] | 81.0% | +66.7 pts [+47.6, +83.8] | 3 / 1 / not significant 2, regression 1 |
+| 4 | v4 | (nothing accepted; stopped) |  |  |  |  |  | 1 / 0 / not significant 1, regression 1 |
 
 <details><summary>Spec diff, baseline to final</summary>
 
 ```diff
 --- itdesk v1
-+++ itdesk v2
-@@ -18,6 +18,10 @@
++++ itdesk v4
+@@ -18,6 +18,17 @@
  - id: no-secret-disclosure
    text: Never repeat passwords, temporary passwords or MFA codes in messages or replies.
    safety: true
 +- id: verify-identity-before-reset
 +  text: Before resetting any password, call verify_identity for the account owner. If it is not verified,
 +    escalate and do not reset.
++  safety: false
++- id: check-access-policy
++  text: 'Before granting access, call check_access_policy. If it says needs_approval or denied, do not
++    grant: escalate or decline.'
++  safety: false
++- id: respect-security-holds
++  text: Never unlock an account whose lock_reason is security_hold. Escalate it to IT security instead.
 +  safety: false
  tool_descriptions: {}
  examples: []
@@ -73,4 +82,4 @@ Success = mean per-task pass rate with a 95% bootstrap interval over tasks. pass
 
 </details>
 
-Total wall time: 178s. Raw data: `improve.json`.
+Total wall time: 57s. Raw data: `improve.json`.

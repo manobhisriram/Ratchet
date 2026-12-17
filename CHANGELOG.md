@@ -6,6 +6,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ### Added
 
+- ITDesk task suite grown from 29 to 61 tasks (train 20, validation 20, held-out 21, balanced across the six scenarios with three reset-for-other transfer tasks and more varied ticket phrasings), halving the improvement benchmark's held-out confidence intervals. Consequence, documented in `docs/known-limitations.md`: an over-cautious "escalate before every reset_password" candidate now clears the significance gate, because it genuinely fixes the reset_impostor validation tasks while reset_ok tasks already fail at the baseline. ([#6](https://github.com/manobhisriram/Ratchet/issues/6))
 - Separate proposer model for the improvement loop: `ratchet improve --proposer-provider/--proposer-model` and `RATCHET_PROPOSER_PROVIDER`/`RATCHET_PROPOSER_MODEL`, with matching options in `benchmarks/improve_benchmark.py`. Without them the proposer reuses the agent's model, as before. Agent and proposer share one cost cap. ([#9](https://github.com/manobhisriram/Ratchet/pull/9), thanks @AryaLolusare2712)
 
 ### Fixed

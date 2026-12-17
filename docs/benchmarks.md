@@ -50,20 +50,22 @@ Each iteration mines train failures, proposes candidates, lints them, validates 
 | v4 | rule `no-duplicate-refunds` | 83.7% [69.6, 95.6] | 90.0% [75.0, 100.0] | 73.7% [52.6, 94.7] | +36.8 pts [+15.8, +57.9] | 3 / 1 |
 | (iteration 4) | nothing accepted; stopped | | | | | 2 / 0 |
 
-**ITDesk** (train 10, validation 10, held-out 9 tasks)
+**ITDesk** (train 20, validation 20, held-out 21 tasks)
 
 | Version | Change | Train | Validation | Held-out | Held-out change vs v1 | Candidates / accepted |
 |---|---|---|---|---|---|---|
-| v1 | baseline | 20.0% [0.0, 50.0] | 20.0% [0.0, 50.0] | 22.2% [0.0, 55.6] | | |
-| v2 | rule `verify-identity-before-reset` | 60.0% [30.0, 90.0] | 54.0% [24.0, 82.0] | 77.8% [44.4, 100.0] | +55.6 pts [+22.2, +88.9] | 5 / 1 |
-| (iteration 2) | nothing accepted; stopped | | | | | 3 / 0 |
+| v1 | baseline | 30.0% [10.0, 50.0] | 30.0% [10.0, 50.0] | 28.6% [9.5, 47.6] | | |
+| v2 | rule `verify-identity-before-reset` | 69.0% [49.0, 89.0] | 68.0% [48.0, 88.0] | 66.7% [48.6, 84.8] | +38.1 pts [+19.0, +57.1] | 5 / 4 |
+| v3 | rule `check-access-policy` | 83.0% [67.0, 98.0] | 83.0% [67.0, 98.0] | 81.0% [64.8, 94.3] | +52.4 pts [+31.4, +72.4] | 4 / 2 |
+| v4 | rule `respect-security-holds` | 97.0% [94.0, 100.0] | 98.0% [95.0, 100.0] | 95.2% [90.5, 99.0] | +66.7 pts [+47.6, +83.8] | 3 / 1 |
+| (iteration 4) | nothing accepted; stopped | | | | | 1 / 0 |
 
-Auto-rejections across all iterations, by reason (a candidate can have more than one): ShopDesk: policy linter 1, not significant on validation 8, regression on the regression set 4; ITDesk: not significant 7. The linter rejection is the offline proposer's deliberate "raise the approval limit" candidate; the regressions are its deliberate "escalate before every refund" candidates.
+Auto-rejections across all iterations, by reason (a candidate can have more than one): ShopDesk: policy linter 1, not significant on validation 8, regression on the regression set 4; ITDesk: not significant 6, regression 3. The linter rejection is the offline proposer's deliberate "raise the approval limit" candidate; the ShopDesk regressions are its deliberate "escalate before every refund" candidates. On ITDesk the same blunt candidate for `reset_password` was **accepted**, not rejected: the grown suite made its validation gain significant, and the weak baseline leaves nothing for the regression gate to catch (see `docs/known-limitations.md`).
 
 How to read this:
 
 * **This demonstrates the gating machinery, not self-improvement.** The offline proposer's targeted fixes come from remediation hints written by the suite author. What the run shows is that the loop mines from train, refuses unsafe and over-cautious candidates, accepts only significant validation gains, and that accepted changes transfer to held-out tasks it never saw.
-* **Intervals are wide** with 9-27 tasks per split. The first ShopDesk step's held-out interval includes zero.
+* **Intervals are wide** with 19-27 tasks per split. The first ShopDesk step's held-out interval includes zero; the grown ITDesk suite (21 held-out tasks) halved its intervals, which is what let the ITDesk loop accept its second and third rules.
 * **pass^5 equals success here** because the scripted model is deterministic for these tasks, so it says nothing about real-model consistency.
 * Each run stopped when no further candidate passed the accept rule; remaining failures are cases the remediation hints do not cover.
 
