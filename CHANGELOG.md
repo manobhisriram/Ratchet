@@ -15,6 +15,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 - `--model` was ignored when `--provider` was passed explicitly; it now applies to the chosen provider. ([#9](https://github.com/manobhisriram/Ratchet/pull/9))
 - A late tool result (from a worker that returns after another one took over the run) no longer overwrites the effect ledger: the first recorded result wins for both the journal event and the effect, so they cannot disagree. Reported in [#7](https://github.com/manobhisriram/Ratchet/issues/7), thanks @exitliqllm.
+- Chaos external kills (`--kill-after`) could be missed: the parent polled the journal, and a worker could finish or hold the write lock between polls. The worker now parks right after the journal write that reaches the planned event and the parent kills it on that signal, so every planned kill lands at an exact, repeatable point. This also fixes a flaky test. ([#10](https://github.com/manobhisriram/Ratchet/issues/10))
 
 ## [0.1.0] - 2026-12-06
 

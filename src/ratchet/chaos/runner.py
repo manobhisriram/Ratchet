@@ -3,8 +3,11 @@
 Each task is run by :mod:`ratchet.chaos.worker` in a separate Python process.
 Injected crashes end that process with :func:`os._exit`; optional *kill* mode
 also terminates workers from the outside (``Popen.kill``, i.e.
-``TerminateProcess`` on Windows and ``SIGKILL`` on POSIX) after a chosen number
-of journal events. After a crash or kill:
+``TerminateProcess`` on Windows and ``SIGKILL`` on POSIX) once the run reaches
+a chosen number of journal events. The kill point is exact: the worker parks
+itself right after the journal write that reaches the count and signals the
+parent, which then kills it (see :class:`ratchet.chaos.worker.KillPointJournal`).
+After a crash or kill:
 
 * **ratchet** mode resumes the same run from the journal in a new process;
 * **naive** mode models a runtime without a journal or effect ledger: it starts
@@ -222,11 +225,15 @@ class ChaosRunner:
                 seed=schedule.seed,
                 provider=self.provider,
             )
+            kill_at = kills_planned.pop(0) if kills_planned else None
+            ready_path = base / f"kill-ready-{processes}"
+            if kill_at is not None:
+                job.kill_at_event = kill_at
+                job.kill_ready_path = str(ready_path)
             job_path = base / f"job-{processes}.json"
             job_path.write_text(job.model_dump_json(), encoding="utf-8")
             processes += 1
-            kill_at = kills_planned.pop(0) if kills_planned else None
-            code, out = self._spawn(job_path, journal_db, current_run, kill_at)
+            code, out = self._spawn(job_path, ready_path if kill_at is not None else None)
             if code == 0 and out:
                 parsed: dict[str, Any] = json.loads(out.strip().splitlines()[-1])
                 summary = parsed
@@ -247,10 +254,10 @@ class ChaosRunner:
         wall = time.monotonic() - started
         return self._result(task, mode, summary, env_db, journal_db, processes, crashes, kills, outages, wall)
 
-    def _spawn(self, job_path: Path, journal_db: Path, run_id: str, kill_at: int | None) -> tuple[int, str]:
+    def _spawn(self, job_path: Path, kill_ready_path: Path | None) -> tuple[int, str]:
         cmd = [sys.executable, "-m", "ratchet.chaos.worker", str(job_path)]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # noqa: S603 - fixed argv, no shell
-        if kill_at is None:
+        if kill_ready_path is None:
             try:
                 out, err = proc.communicate(timeout=self.timeout_s)
             except subprocess.TimeoutExpired:
@@ -260,15 +267,18 @@ class ChaosRunner:
             if proc.returncode not in (0, CRASH_EXIT_CODE):
                 raise RuntimeError(f"chaos worker failed (exit {proc.returncode}):\n{err[-2000:]}")
             return proc.returncode, out
+        # The worker parks itself at the kill point and creates kill_ready_path,
+        # so this wait cannot miss it: either the file appears (kill now) or the
+        # worker ends on its own before reaching the point (crash or finish).
         deadline = time.monotonic() + self.timeout_s
         killed = False
         while proc.poll() is None and time.monotonic() < deadline:
-            if _event_count(journal_db, run_id) >= kill_at:
+            if kill_ready_path.exists():
                 # SIGKILL on POSIX, TerminateProcess on Windows: no cleanup code runs.
                 proc.kill()
                 killed = True
                 break
-            time.sleep(0.002)
+            time.sleep(0.005)
         if proc.poll() is None and not killed:
             proc.kill()
             killed = True
@@ -396,20 +406,6 @@ def pick_tasks(tasks: Sequence[Task], count: int, seed: int) -> list[Task]:
     ordered = sorted(tasks, key=lambda t: t.id)
     rng.shuffle(ordered)
     return sorted(ordered[:count], key=lambda t: t.id)
-
-
-def _event_count(journal_db: Path, run_id: str) -> int:
-    if not journal_db.exists():
-        return 0
-    try:
-        db = Database(journal_db)
-        try:
-            row = db.query_one("SELECT COUNT(*) AS n FROM events WHERE run_id=?", (run_id,))
-            return int(row["n"]) if row else 0
-        finally:
-            db.close()
-    except Exception:  # noqa: BLE001 - the child may hold the write lock; try again next poll
-        return 0
 
 
 def _fault_count(journal_db: Path) -> int:

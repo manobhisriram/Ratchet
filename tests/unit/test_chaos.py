@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -10,6 +12,7 @@ from helpers import Bank, bank_spec, bank_tools, no_sleep, pay_model
 from ratchet.chaos.faults import FaultInjector, FaultSchedule, FaultSpec, SimulatedCrash
 from ratchet.chaos.runner import ChaosRunner, pick_tasks
 from ratchet.chaos.schedules import builtin_schedules, load_schedule
+from ratchet.chaos.worker import WorkerJob
 from ratchet.core.agent import Agent
 from ratchet.domain import load_domain
 from ratchet.errors import ConfigError, RateLimitError
@@ -172,13 +175,64 @@ def test_real_process_crashes_never_duplicate_effects_under_ratchet(tmp_path: Pa
 
 
 @pytest.mark.slow
-def test_external_kill_at_arbitrary_points_never_duplicates_effects(tmp_path: Path) -> None:
+def test_external_kills_at_planned_points_never_duplicate_effects(tmp_path: Path) -> None:
     domain = load_domain("shopdesk")
     runner = ChaosRunner("shopdesk", domain.default_spec(), tmp_path, workers=2, timeout_s=90)
     tasks = irreversible_tasks("shopdesk", 2)
     report = runner.run(tasks, builtin_schedules()["none"], modes=("ratchet",), kill_after_events=[3, 6, 9], measure_overhead=True)
     s = report.summaries["ratchet"]
-    assert s.kills > 0
+    # The kill handshake makes kills exact: every planned kill lands, on every platform.
+    assert s.kills == 3 * len(tasks)
+    assert all(r.kills == 3 and r.processes == 4 for r in report.results)
     assert s.duplicate_irreversible == 0
     assert s.completion_rate == 1.0
     assert s.extra_tokens_pct is not None
+
+
+def _open_after_kill(path: Path) -> SQLiteJournal:
+    """Open a journal right after its writer was killed.
+
+    On Windows CI runners, opening the WAL database in the same instant the
+    killed process's handles are being torn down can fail with a transient
+    "disk I/O error". A resuming worker is a new process and never sees this;
+    the test opens the file at once, so it retries briefly.
+    """
+    last: sqlite3.OperationalError | None = None
+    for _ in range(50):
+        try:
+            return SQLiteJournal(path)
+        except sqlite3.OperationalError as exc:
+            last = exc
+            time.sleep(0.1)
+    assert last is not None
+    raise AssertionError(f"journal still unreadable after 5 s: {last} ({getattr(last, 'sqlite_errorname', '?')})") from last
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("kill_at", [1, 4, 7])
+def test_external_kill_lands_exactly_at_the_planned_event(tmp_path: Path, kill_at: int) -> None:
+    domain = load_domain("shopdesk")
+    runner = ChaosRunner("shopdesk", domain.default_spec(), tmp_path, workers=1, timeout_s=90)
+    task = irreversible_tasks("shopdesk", 1)[0]
+    env_db, journal_db, ready = tmp_path / "env.db", tmp_path / "journal.db", tmp_path / "kill-ready"
+    domain.create_environment(task, env_db).close()
+    job = WorkerJob(
+        domain="shopdesk",
+        task_id=task.id,
+        spec_path=str(runner._spec_path),  # pyright: ignore[reportPrivateUsage]
+        journal_db=str(journal_db),
+        env_db=str(env_db),
+        run_id="run_exact",
+        action="start",
+        mode="ratchet",
+        schedule=builtin_schedules()["none"].model_dump(mode="json"),
+        kill_at_event=kill_at,
+        kill_ready_path=str(ready),
+    )
+    job_path = tmp_path / "job.json"
+    job_path.write_text(job.model_dump_json(), encoding="utf-8")
+    code, _ = runner._spawn(job_path, ready)  # pyright: ignore[reportPrivateUsage]
+    assert code == -9
+    assert ready.read_text(encoding="utf-8") == str(kill_at)
+    with _open_after_kill(journal_db) as journal:
+        assert len(journal.events("run_exact")) == kill_at
