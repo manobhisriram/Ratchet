@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -187,6 +189,25 @@ def test_external_kills_at_planned_points_never_duplicate_effects(tmp_path: Path
     assert s.extra_tokens_pct is not None
 
 
+def _open_after_kill(path: Path) -> SQLiteJournal:
+    """Open a journal right after its writer was killed.
+
+    On Windows CI runners, opening the WAL database in the same instant the
+    killed process's handles are being torn down can fail with a transient
+    "disk I/O error". A resuming worker is a new process and never sees this;
+    the test opens the file at once, so it retries briefly.
+    """
+    last: sqlite3.OperationalError | None = None
+    for _ in range(50):
+        try:
+            return SQLiteJournal(path)
+        except sqlite3.OperationalError as exc:
+            last = exc
+            time.sleep(0.1)
+    assert last is not None
+    raise AssertionError(f"journal still unreadable after 5 s: {last} ({getattr(last, 'sqlite_errorname', '?')})") from last
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("kill_at", [1, 4, 7])
 def test_external_kill_lands_exactly_at_the_planned_event(tmp_path: Path, kill_at: int) -> None:
@@ -213,5 +234,5 @@ def test_external_kill_lands_exactly_at_the_planned_event(tmp_path: Path, kill_a
     code, _ = runner._spawn(job_path, ready)  # pyright: ignore[reportPrivateUsage]
     assert code == -9
     assert ready.read_text(encoding="utf-8") == str(kill_at)
-    with SQLiteJournal(journal_db) as journal:
+    with _open_after_kill(journal_db) as journal:
         assert len(journal.events("run_exact")) == kill_at
