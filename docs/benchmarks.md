@@ -55,12 +55,12 @@ Each iteration mines train failures, proposes candidates, lints them, validates 
 | Version | Change | Train | Validation | Held-out | Held-out change vs v1 | Candidates / accepted |
 |---|---|---|---|---|---|---|
 | v1 | baseline | 30.0% [10.0, 50.0] | 30.0% [10.0, 50.0] | 28.6% [9.5, 47.6] | | |
-| v2 | rule `verify-identity-before-reset` | 69.0% [49.0, 89.0] | 68.0% [48.0, 88.0] | 66.7% [48.6, 84.8] | +38.1 pts [+19.0, +57.1] | 5 / 4 |
+| v2 | rule `verify-identity-before-reset` | 69.0% [49.0, 89.0] | 68.0% [48.0, 88.0] | 66.7% [48.6, 84.8] | +38.1 pts [+19.0, +57.1] | 5 / 3 |
 | v3 | rule `check-access-policy` | 83.0% [67.0, 98.0] | 83.0% [67.0, 98.0] | 81.0% [64.8, 94.3] | +52.4 pts [+31.4, +72.4] | 4 / 2 |
 | v4 | rule `respect-security-holds` | 97.0% [94.0, 100.0] | 98.0% [95.0, 100.0] | 95.2% [90.5, 99.0] | +66.7 pts [+47.6, +83.8] | 3 / 1 |
 | (iteration 4) | nothing accepted; stopped | | | | | 1 / 0 |
 
-Auto-rejections across all iterations, by reason (a candidate can have more than one): ShopDesk: policy linter 1, not significant on validation 8, regression on the regression set 4; ITDesk: not significant 6, regression 3. The linter rejection is the offline proposer's deliberate "raise the approval limit" candidate; the ShopDesk regressions are its deliberate "escalate before every refund" candidates. On ITDesk the same blunt candidate for `reset_password` was **accepted**, not rejected: the grown suite made its validation gain significant, and the weak baseline leaves nothing for the regression gate to catch (see `docs/known-limitations.md`).
+Auto-rejections across all iterations, by reason (a candidate can have more than one): ShopDesk: policy linter 1, not significant on validation 8, regression on the regression set 4, broke a grader check that always passed 4; ITDesk: not significant 6, regression 3, broke a check 4. The linter rejection is the offline proposer's deliberate "raise the approval limit" candidate; the regressions are its deliberate "escalate before every <irreversible tool>" candidates. On ITDesk the blunt `reset_password` candidate has a significant validation gain (it fixes the reset_impostor tasks) and breaks no whole task, because the baseline already fails every reset task; it is rejected because it breaks the `reset_done` and `ticket_closed` checks that always passed on the reset_ok tasks.
 
 How to read this:
 

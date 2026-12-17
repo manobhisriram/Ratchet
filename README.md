@@ -43,7 +43,7 @@ This benchmark tests Ratchet's journal and effect ledger, so it uses Ratchet's *
 
 ### 2. Improvement loop: the safety gates at work
 
-Each iteration mines failures from the train split, proposes candidate spec changes, and runs every candidate through three automatic gates in the replay sandbox: the **policy linter** (no weakened safety rules, limits or approvals), the **regression check** (no task that passed before may fail), and the **significance test** (paired bootstrap gain on the validation split). Held-out tasks are never mined and never used to decide; they only measure transfer.
+Each iteration mines failures from the train split, proposes candidate spec changes, and runs every candidate through three automatic gates in the replay sandbox: the **policy linter** (no weakened safety rules, limits or approvals), the **regression check** (no task that passed before may fail, and no individual grader check that always passed may start failing), and the **significance test** (paired bootstrap gain on the validation split). Held-out tasks are never mined and never used to decide; they only measure transfer.
 
 | Domain | Version | Change | Held-out success | Change vs baseline (paired 95% CI) |
 |---|---|---|---|---|
@@ -59,15 +59,16 @@ Each iteration mines failures from the train split, proposes candidate spec chan
 | Gate outcome (all iterations, both domains) | Candidates |
 |---|---|
 | Proposed | 28 |
-| Rejected automatically | **15** |
+| Rejected automatically | **16** |
 | … not significant on validation | 14 |
+| … broke a grader check that always passed | 8 |
 | … broke a task in the regression set | 7 |
 | … blocked by the policy linter | 1 |
-| Passed every gate | 13 (best one per iteration applied: 6) |
+| Passed every gate | 12 (best one per iteration applied: 6) |
 
-<sub>Held-out: 19 ShopDesk tasks and 21 ITDesk tasks, 5 attempts per task, 95% bootstrap intervals over tasks. Validation in the replay sandbox used 3 attempts per task. A candidate can fail more than one gate. The loop stopped when no further candidate passed. Source: [`improve.md`](benchmarks/results/improve.md), [`improve.json`](benchmarks/results/improve.json) (commit `a443393`, scripted model, offline proposer, 57 s).</sub>
+<sub>Held-out: 19 ShopDesk tasks and 21 ITDesk tasks, 5 attempts per task, 95% bootstrap intervals over tasks. Validation in the replay sandbox used 3 attempts per task. A candidate can fail more than one gate. The loop stopped when no further candidate passed. Source: [`improve.md`](benchmarks/results/improve.md), [`improve.json`](benchmarks/results/improve.json) (commit `73d0765`, scripted model, offline proposer, 243 s).</sub>
 
-The gates did what they are for. The linter blocked a candidate that raised the refund approval threshold. The regression check blocked "escalate before every refund", which hides failures by refusing to act. The significance test turned down 14 changes whose validation gain could not be told apart from noise. Only changes that passed all three were applied, and each one improved held-out tasks the loop never saw. One blunt candidate slipped through on ITDesk — "escalate before every reset_password" — because the weak baseline already fails both reset task families, so the blunt fix only cured failures and the regression gate had nothing to catch (see `docs/known-limitations.md`). This run uses the deterministic offline proposer, whose targeted fixes come from remediation hints written by the suite author: it proves the gating machinery, and leaves discovering fixes to the LLM proposer (`--proposer llm`). ShopDesk intervals are unchanged; the grown ITDesk suite halved its held-out interval, which is what let the ITDesk loop accept its second and third rules. The first ShopDesk step's interval still touches zero.
+The gates did what they are for. The linter blocked a candidate that raised the refund approval threshold. The regression check blocked "escalate before every refund" and "escalate before every reset_password", which hide failures by refusing to act. The reset one is the subtle case: the baseline already fails every reset task, so no whole task gets worse, but the blunt rule stops the resets themselves, and the check-level part of the gate sees that the "password was reset" and "ticket closed" checks that always passed now fail. The significance test turned down 14 changes whose validation gain could not be told apart from noise. Only changes that passed all three were applied, and each one improved held-out tasks the loop never saw. This run uses the deterministic offline proposer, whose targeted fixes come from remediation hints written by the suite author: it proves the gating machinery, and leaves discovering fixes to the LLM proposer (`--proposer llm`). ShopDesk intervals are unchanged; the grown ITDesk suite halved its held-out interval, which is what let the ITDesk loop accept its second and third rules. The first ShopDesk step's interval still touches zero.
 
 ### 3. Engineering quality
 

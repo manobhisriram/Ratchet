@@ -55,6 +55,7 @@ REASONS = {
     "rejected by policy linter": "linter",
     "no significant validation improvement": "not significant",
     "regressions on": "regression",
+    "breaks ": "broke a passing check",
     "tokens per attempt grow": "cost",
     "cost per attempt grows": "cost",
     "more diverged replays": "divergence",

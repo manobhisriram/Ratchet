@@ -8,7 +8,12 @@
    percentile bootstrap over tasks, is above zero, and the mean difference is
    at least ``min_effect``;
 3. no task in the regression set gets worse by more than ``regression_tolerance``
-   (per-task success rate, same seeds);
+   (per-task success rate, same seeds), and no individual grader check on a
+   train or validation task that passed in every attempt before fails in any
+   attempt after. The second part catches blunt fixes such as "escalate
+   instead of acting": they make an already failing task fail in a new way
+   (the requested work is no longer done), which the task-level check
+   cannot see;
 4. mean tokens per attempt and mean cost per attempt on validation do not grow
    by more than ``max_cost_increase_pct``;
 5. the candidate does not diverge in replay more often than the current spec.
@@ -41,6 +46,8 @@ class AcceptanceConfig:
     confidence: float = 0.90
     """Two-sided bootstrap level; 0.90 gives the one-sided 95% lower bound used by the test."""
     regression_tolerance: float = 0.0
+    check_regressions: bool = True
+    """Also reject a candidate that breaks a grader check that always passed before (rule 3)."""
     max_cost_increase_pct: float = 25.0
     bootstrap_iterations: int = 2000
 
@@ -73,6 +80,8 @@ class Verdict:
     reasons: list[str] = field(default_factory=list[str])
     lint: list[LintFinding] = field(default_factory=list[LintFinding])
     regressions: list[str] = field(default_factory=list[str])
+    check_regressions: list[str] = field(default_factory=list[str])
+    """``task_id:grader_id`` checks that always passed before and now fail."""
     comparisons: dict[str, SplitComparison] = field(default_factory=dict[str, SplitComparison])
     fixed_tasks: list[str] = field(default_factory=list[str])
 
@@ -154,6 +163,14 @@ class Validator:
         verdict.regressions = sorted(
             t for t in regression_tasks if t in before and after.get(t, 0.0) < before[t] - cfg.regression_tolerance
         )
+        if cfg.check_regressions:
+            checks_before = base_report.per_check_success("train", "validation")
+            checks_after = report.per_check_success("train", "validation")
+            verdict.check_regressions = [
+                f"{task}:{check}"
+                for (task, check), rate in checks_before.items()
+                if rate == 1.0 and checks_after.get((task, check), 0.0) < 1.0
+            ]
         verdict.fixed_tasks = sorted(t for t in after if after[t] > before.get(t, 0.0) and after[t] == 1.0)
 
         if not (val.diff.low > 0 and val.diff.mean >= cfg.min_effect):
@@ -165,6 +182,10 @@ class Validator:
         if verdict.regressions:
             verdict.reasons.append(
                 f"regressions on {len(verdict.regressions)} previously passing task(s): {', '.join(verdict.regressions[:6])}"
+            )
+        if verdict.check_regressions:
+            verdict.reasons.append(
+                f"breaks {len(verdict.check_regressions)} check(s) that always passed before: {', '.join(verdict.check_regressions[:6])}"
             )
         limit = 1 + cfg.max_cost_increase_pct / 100
         if val.tokens_before > 0 and val.tokens_after > val.tokens_before * limit:
