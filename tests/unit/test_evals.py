@@ -297,6 +297,26 @@ def test_compute_metrics_counts_divergence() -> None:
     assert m.tasks == 2
 
 
+def test_per_check_success_skips_skipped_grades_and_counts_divergence_as_failure() -> None:
+    from ratchet.evals.graders import GradeResult
+    from ratchet.evals.runner import AttemptResult, EvalReport
+
+    def att(task: str, split: str, grades: list[GradeResult], diverged: bool = False) -> AttemptResult:
+        return AttemptResult(task, split, 0, False, "completed", "", "r", grades, 1, 10, 0.0, 0.1, 0, False, [], [], "", diverged=diverged)
+
+    ok, bad, skip = GradeResult("g", "outcome", True), GradeResult("g", "outcome", False), GradeResult("j", "judge", True, skipped=True)
+    attempts = [
+        att("a", "train", [ok, skip]),
+        att("a", "train", [bad, skip]),
+        att("b", "validation", [ok]),
+        att("b", "validation", [], diverged=True),
+        att("c", "held_out", [ok]),
+    ]
+    report = EvalReport("s", "d", "spec", 1, "scripted", "m", "replay", 2, 0, attempts)
+    assert report.per_check_success("train", "validation") == {("a", "g"): 0.5, ("b", "g"): 0.5}
+    assert report.per_check_success()[("c", "g")] == 1.0
+
+
 def test_task_model_rejects_unknown_fields() -> None:
     with pytest.raises(ValueError):
         Task.model_validate({"id": "a", "split": "train", "input": "x", "graders": [], "surprise": 1})

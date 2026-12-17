@@ -103,6 +103,23 @@ class EvalReport:
             out.setdefault(a.task_id, []).append(a.passed)
         return {t: sum(v) / len(v) for t, v in sorted(out.items())}
 
+    def per_check_success(self, *splits: str) -> dict[tuple[str, str], float]:
+        """Fraction of attempts in which each (task, grader) check passed.
+
+        Skipped grades are left out. Diverged attempts have no grades, so they
+        count as failures of every check the task has in another attempt.
+        """
+        out: dict[tuple[str, str], list[bool]] = {}
+        attempts: dict[str, int] = {}
+        for a in self.attempts:
+            if splits and a.split not in splits:
+                continue
+            attempts[a.task_id] = attempts.get(a.task_id, 0) + 1
+            for g in a.grades:
+                if not g.skipped:
+                    out.setdefault((a.task_id, g.grader_id), []).append(g.passed)
+        return {k: sum(v) / attempts[k[0]] for k, v in sorted(out.items())}
+
     def to_dict(self) -> dict[str, Any]:
         """JSON-serialisable form."""
         return asdict(self)

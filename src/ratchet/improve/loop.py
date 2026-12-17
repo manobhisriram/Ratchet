@@ -144,6 +144,7 @@ def run_improvement(
                     "reasons": verdict.reasons,
                     "lint": [asdict(f) for f in verdict.lint],
                     "regressions": verdict.regressions,
+                    "check_regressions": verdict.check_regressions,
                     "fixed_tasks": verdict.fixed_tasks,
                 },
                 "comparisons": {k: asdict(v) for k, v in verdict.comparisons.items()},
