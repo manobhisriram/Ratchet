@@ -23,6 +23,7 @@ safety). Run several agents in threads or processes for concurrency.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -202,6 +203,7 @@ class Agent:
         self.lease_ttl_s = lease_ttl_s
         self.lease_owner = lease_owner or default_lease_owner()
         self._lease: str | None = None
+        self._busy = threading.Lock()
 
     # ------------------------------------------------------------------ public
     def run(self, task: str, *, metadata: dict[str, Any] | None = None, run_id: str | None = None) -> RunResult:
@@ -254,15 +256,21 @@ class Agent:
 
     # ------------------------------------------------------------------ loop
     def _execute(self, run_id: str, resumed: bool, steal_lease: bool = False) -> RunResult:
-        if self._lease is not None:
+        # Reserve the agent before acquiring: a second thread that got in while the
+        # lease is being acquired would share ``_lease``, and whichever run finished
+        # first would clear it, leaving the other run's writes unfenced.
+        if not self._busy.acquire(blocking=False):
             raise RatchetError("This Agent is already executing a run; use one Agent per concurrent run.")
-        lease = self.journal.acquire_lease(run_id, self.lease_owner, self.lease_ttl_s, steal=steal_lease)
-        self._lease = lease
         try:
-            return self._execute_leased(run_id, resumed)
+            lease = self.journal.acquire_lease(run_id, self.lease_owner, self.lease_ttl_s, steal=steal_lease)
+            self._lease = lease
+            try:
+                return self._execute_leased(run_id, resumed)
+            finally:
+                self._lease = None
+                self.journal.release_lease(run_id, lease)
         finally:
-            self._lease = None
-            self.journal.release_lease(run_id, lease)
+            self._busy.release()
 
     def _execute_leased(self, run_id: str, resumed: bool) -> RunResult:
         rec = self.journal.get_run(run_id)
