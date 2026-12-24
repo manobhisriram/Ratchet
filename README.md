@@ -30,14 +30,14 @@ The chaos benchmark runs each task in real subprocesses and disrupts it with inj
 |---|---|---|---|---|
 | ShopDesk | crash after every irreversible call | **0** / 48 | **100.0%** / 0.0% | 100.0% / 0.0% |
 | ShopDesk | mixed faults | **0** / 71 | **100.0%** / 10.4% | 100.0% / 10.4% |
-| ShopDesk | external kills | **0** / 39 | **100.0%** / 18.8% | 100.0% / 18.8% |
-| ITDesk | crash after every irreversible call | **0** / 18 | 0.0% / 0.0% | **100.0%** / 0.0% |
-| ITDesk | mixed faults | **0** / 22 | 27.8% / 11.1% | **100.0%** / 11.1% |
-| ITDesk | external kills | **0** / 9 | **100.0%** / 0.0% | 100.0% / 0.0% |
+| ShopDesk | external kills | **0** / 9 | **100.0%** / 60.4% | 100.0% / 60.4% |
+| ITDesk | crash after every irreversible call | **0** / 48 | 0.0% / 0.0% | **100.0%** / 0.0% |
+| ITDesk | mixed faults | **0** / 54 | 14.6% / 12.5% | **100.0%** / 12.5% |
+| ITDesk | external kills | 0 / 0 | 100.0% / 100.0% | 100.0% / 100.0% |
 
-<sub>Seeds 0-2; 48 task runs per ShopDesk row and 18 per ITDesk row (198 disrupted task runs per mode in total). ShopDesk recovery with Ratchet: 100.0% of 48, Wilson 95% interval [92.6%, 100.0%], in every configuration. Source: [`chaos.md`](benchmarks/results/chaos.md), [`chaos.json`](benchmarks/results/chaos.json) (commit `7f2d7de`, Windows 10, Python 3.11.15, 2,608 s).</sub>
+<sub>Seeds 0-2; 48 task runs per row (288 disrupted task runs per mode in total). ShopDesk recovery with Ratchet: 100.0% of 48, Wilson 95% interval [92.6%, 100.0%], in every configuration. Source: [`chaos.md`](benchmarks/results/chaos.md), [`chaos.json`](benchmarks/results/chaos.json) (commit `711b152`, Windows 10, Python 3.11.15, 3,507 s).</sub>
 
-Across all 198 disrupted task runs, Ratchet executed **zero** duplicate irreversible actions; the naive loop executed 207. Ratchet answers completed steps from the journal, so recovery cost **+0% extra tokens** on ShopDesk, against +73% to +128% for the naive loop. ITDesk's SMS gateway can neither deduplicate nor report whether a message went out, so when a crash cuts that call off Ratchet hands the run to a human (31 runs) instead of risking a second message. Those runs are counted as handed over, not as recovered.
+Across all 288 disrupted task runs, Ratchet executed **zero** duplicate irreversible actions; the naive loop executed 230. Ratchet answers completed steps from the journal, so recovery cost **+0% extra tokens** on ShopDesk, against +73% to +109% for the naive loop. ITDesk's SMS gateway can neither deduplicate nor report whether a message went out, so when a crash cuts that call off Ratchet hands the run to a human (89 runs) instead of risking a second message. Those runs are counted as handed over, not as recovered. The ITDesk external-kill row shows no difference in safety between the two: on ITDesk every first irreversible call completes at event 15, just after the last kill at event 14, so those kills never interrupt a run that has already acted, and restarting from scratch is safe there (it only costs more tokens).
 
 This benchmark tests Ratchet's journal and effect ledger, so it uses Ratchet's **deterministic scripted model on purpose**. Crash safety must not depend on which model is used. With the model's decisions held fixed, every difference between the two columns comes from the runtime.
 

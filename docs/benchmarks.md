@@ -7,9 +7,9 @@ All numbers below are copied from files in `benchmarks/results/`, each of which 
 
 ## 1. Chaos: Ratchet vs naive restart
 
-`python benchmarks/chaos_benchmark.py` (commit `7f2d7de`, Windows 10, Python 3.11.15, total 2,608 s). Results: `benchmarks/results/chaos.md` and `chaos.json`.
+`python benchmarks/chaos_benchmark.py` (commit `711b152`, Windows 10, Python 3.11.15, total 3,507 s). Results: `benchmarks/results/chaos.md` and `chaos.json`.
 
-Setup: tasks sampled per seed (seeds 0, 1, 2) from those that pass a fault-free run and perform at least one irreversible action. ShopDesk has 26 such tasks (16 sampled per seed, 48 task runs per configuration); ITDesk has 6 (all 6 per seed, 18 task runs). Every task runs in real subprocesses. **ratchet** resumes the same run from its journal after each crash; **naive** starts the task over under a new run ID with no journal and no idempotency keys.
+Setup: tasks sampled per seed (seeds 0, 1, 2) from those that pass a fault-free run and perform at least one irreversible action. ShopDesk has 26 such tasks (16 sampled per seed, 48 task runs per configuration); ITDesk has 18 (16 sampled per seed, 48 task runs). Every task runs in real subprocesses. **ratchet** resumes the same run from its journal after each crash; **naive** starts the task over under a new run ID with no journal and no idempotency keys.
 
 Duplicate irreversible effects are counted from the simulated external systems' own effect logs.
 
@@ -20,17 +20,19 @@ Duplicate irreversible effects are counted from the simulated external systems' 
 | ShopDesk | mixed (crashes, timeouts, 429, 5xx, truncation, model errors, slowness) | ratchet | 100.0% | 100.0% | **0** | 0 |
 | | | naive | 10.4% | 10.4% | 71 | 0 |
 | ShopDesk | external kill after 4, 9, 14 journal events | ratchet | 100.0% | 100.0% | **0** | 0 |
-| | | naive | 18.8% | 18.8% | 39 | 0 |
-| ITDesk | crash after every irreversible call | ratchet | 0.0% | 100.0% | **0** | 18 |
-| | | naive | 0.0% | 0.0% | 18 | 0 |
-| ITDesk | mixed | ratchet | 27.8% | 100.0% | **0** | 13 |
-| | | naive | 11.1% | 11.1% | 22 | 0 |
-| ITDesk | external kill after 4, 9, 14 journal events | ratchet | 100.0% | 100.0% | **0** | 0 |
-| | | naive | 0.0% | 0.0% | 9 | 0 |
+| | | naive | 60.4% | 60.4% | 9 | 0 |
+| ITDesk | crash after every irreversible call | ratchet | 0.0% | 100.0% | **0** | 48 |
+| | | naive | 0.0% | 0.0% | 48 | 0 |
+| ITDesk | mixed | ratchet | 14.6% | 100.0% | **0** | 41 |
+| | | naive | 12.5% | 12.5% | 54 | 0 |
+| ITDesk | external kill after 4, 9, 14 journal events | ratchet | 100.0% | 100.0% | 0 | 0 |
+| | | naive | 100.0% | 100.0% | 0 | 0 |
 
-Recovery rate with Wilson 95% intervals (ratchet vs naive): ShopDesk crash-every-effect 100.0% of 48 [92.6%, 100.0%] vs 0.0% [0.0%, 7.4%]; ShopDesk mixed 100.0% [92.6%, 100.0%] vs 10.4% [4.5%, 22.2%]; ShopDesk kills 100.0% [92.6%, 100.0%] vs 18.8% [10.2%, 31.9%]; ITDesk kills 100.0% of 18 [82.4%, 100.0%] vs 0.0% [0.0%, 17.6%].
+Recovery rate with Wilson 95% intervals (ratchet vs naive): ShopDesk crash-every-effect 100.0% of 48 [92.6%, 100.0%] vs 0.0% [0.0%, 7.4%]; ShopDesk mixed 100.0% [92.6%, 100.0%] vs 10.4% [4.5%, 22.2%]; ShopDesk kills 100.0% [92.6%, 100.0%] vs 60.4% [46.3%, 73.0%]; ITDesk kills 100.0% of 48 [92.6%, 100.0%] vs 100.0% [92.6%, 100.0%].
 
-Extra cost of recovery vs each mode's fault-free reference: Ratchet used +0% extra tokens on ShopDesk in all three configurations (completed steps come from the journal) and +45% to +64% extra wall time (process restarts); the naive loop used +73% to +128% extra tokens and +76% to +111% extra time. On ITDesk, Ratchet's token change is negative (-45%, -32%) because escalated runs stop early.
+Extra cost of recovery vs each mode's fault-free reference: Ratchet used +0% extra tokens on ShopDesk in all three configurations (completed steps come from the journal) and +50% to +69% extra wall time (process restarts); the naive loop used +73% to +109% extra tokens and +81% to +117% extra time. On ITDesk, Ratchet's token change is negative (-45%, -38%) in the two crash configurations because escalated runs stop early.
+
+How to read the external-kill rows: each kill lands exactly on the 4th, 9th or 14th journal write, and a naive restart is only unsafe if an irreversible call already ran. On ITDesk every first irreversible call completes at event 15, just after the last kill at event 14, so those kills never interrupt a run that has already acted: that row checks resuming, not duplicate protection, and the naive loop passes it too (at +95% extra tokens, against +0%). On ShopDesk most first irreversible calls complete at event 10, so the kill at 14 can follow one. Results published before 2026-12-24 (commit `7f2d7de`) used a polling kill that could land later than planned, which gave the naive loop more duplicates in these rows (39 and 9); they also used the smaller ITDesk suite.
 
 How to read the ITDesk rows: ITDesk's SMS gateway (`notify_user`) deliberately has neither idempotency support nor a status lookup. When a crash cuts that call off, nobody can know whether the SMS went out, so Ratchet escalates to a human (`ratchet effects resolve`) instead of re-sending. Those runs are not successes; they are reported as "handed to a human". The naive loop re-sends and duplicates.
 
