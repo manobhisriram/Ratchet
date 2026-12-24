@@ -11,6 +11,10 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - ITDesk task suite grown from 29 to 61 tasks (train 20, validation 20, held-out 21, balanced across the six scenarios with three reset-for-other transfer tasks and more varied ticket phrasings), halving the improvement benchmark's held-out confidence intervals. The over-cautious "escalate before every reset_password" candidate that then cleared the significance gate is rejected by the check-level regression gate below. ([#11](https://github.com/manobhisriram/Ratchet/pull/11), closes [#6](https://github.com/manobhisriram/Ratchet/issues/6), thanks @Daronely)
 - Separate proposer model for the improvement loop: `ratchet improve --proposer-provider/--proposer-model` and `RATCHET_PROPOSER_PROVIDER`/`RATCHET_PROPOSER_MODEL`, with matching options in `benchmarks/improve_benchmark.py`. Without them the proposer reuses the agent's model, as before. Agent and proposer share one cost cap. ([#9](https://github.com/manobhisriram/Ratchet/pull/9), thanks @AryaLolusare2712)
 
+### Changed
+
+- Chaos benchmark re-run on current `main` with exact external kills and the grown ITDesk suite: 288 disrupted task runs per mode (was 198), 0 duplicate irreversible actions with Ratchet and 230 with the naive restart. The naive baseline does better under external kills than previously published (ShopDesk 60.4% recovered, was 18.8%; ITDesk 100.0%, was 0.0%), because exact kills no longer land late; the docs explain how to read those rows.
+
 ### Fixed
 
 - `--model` was ignored when `--provider` was passed explicitly; it now applies to the chosen provider. ([#9](https://github.com/manobhisriram/Ratchet/pull/9))

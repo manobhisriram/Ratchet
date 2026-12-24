@@ -16,7 +16,7 @@ extra tokens and wall time vs the fault-free reference.
 
 Usage::
 
-    uv run python benchmarks/chaos_benchmark.py                  # full run (~15-25 min)
+    uv run python benchmarks/chaos_benchmark.py                  # full run (~45-60 min)
     uv run python benchmarks/chaos_benchmark.py --quick          # 6 tasks, 1 seed
 """
 
