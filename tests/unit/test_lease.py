@@ -255,8 +255,63 @@ def test_the_lease_is_released_when_a_run_pauses_for_approval(journal: SQLiteJou
     assert journal.get_lease(result.run_id) is None
 
 
-def test_one_agent_cannot_execute_two_runs_at_once(journal: SQLiteJournal, bank: Bank) -> None:
+class _PausingJournal(SQLiteJournal):
+    """Parks the first ``acquire_lease`` for ``pause_run`` before it touches SQLite."""
+
+    def __init__(self, db: Database) -> None:
+        super().__init__(db)
+        self.pause_run = ""
+        self.entered, self.go_on = threading.Event(), threading.Event()
+
+    def acquire_lease(self, run_id: str, owner: str, ttl_s: float = 60, *, steal: bool = False) -> str:
+        if run_id == self.pause_run:
+            self.entered.set()
+            assert self.go_on.wait(30)
+        return super().acquire_lease(run_id, owner, ttl_s, steal=steal)
+
+
+def test_one_agent_cannot_execute_two_runs_at_once(db: Database, bank: Bank) -> None:
+    """The agent is busy from before it acquires a lease, not only once it holds one.
+
+    Otherwise two threads can both get in, and the first to finish clears the
+    other's token, which makes the other's later writes unfenced.
+    """
+    journal = _PausingJournal(db)
+    calls: list[int] = []
+    agent = Agent(spec=bank_spec(), model=_counting_model(calls), tools=bank_tools(), journal=journal, env=bank, sleep=no_sleep)
+    run_a, run_b = agent.start("pay alice 30"), agent.start("pay bob 20")
+    journal.pause_run = run_a
+    results: list[RunStatus] = []
+    worker = threading.Thread(target=lambda: results.append(agent.resume(run_a).status))
+    worker.start()
+    try:
+        assert journal.entered.wait(30)
+        with pytest.raises(RatchetError, match="already executing"):
+            agent.resume(run_b)
+        assert calls == []
+        assert journal.get_lease(run_b) is None
+    finally:
+        journal.go_on.set()
+        worker.join(30)
+    assert results == [RunStatus.COMPLETED]  # the refused call did not disturb the run in progress
+    assert agent.resume(run_b).status is RunStatus.COMPLETED
+
+
+def test_an_agent_is_reusable_after_acquiring_or_releasing_a_lease_fails(
+    journal: SQLiteJournal, bank: Bank, monkeypatch: pytest.MonkeyPatch
+) -> None:
     agent = Agent(spec=bank_spec(), model=_counting_model([]), tools=bank_tools(), journal=journal, env=bank, sleep=no_sleep)
-    agent._lease = "busy"  # pyright: ignore[reportPrivateUsage]
-    with pytest.raises(RatchetError, match="already executing"):
-        agent.run("pay alice 30")
+    run_id = agent.start("pay alice 30")
+    token = journal.acquire_lease(run_id, "elsewhere:1", ttl_s=600)
+    with pytest.raises(LeaseHeldError):
+        agent.resume(run_id)
+    journal.release_lease(run_id, token)
+
+    def failing_release(run_id: str, token: str) -> None:
+        raise OSError("disk I/O error")
+
+    with monkeypatch.context() as m:
+        m.setattr(journal, "release_lease", failing_release)
+        with pytest.raises(OSError, match="disk I/O error"):
+            agent.resume(run_id)
+    assert agent.run("pay bob 20").status is RunStatus.COMPLETED
